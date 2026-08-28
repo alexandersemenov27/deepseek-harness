@@ -63,7 +63,10 @@ function assertCompleteCordisLifecycle(events: readonly SessionEvent[]): void {
   expect(results.every(event => !event.data.message.content[0].isError)).toBe(true)
 }
 
-describe('web e2e: Cordis tools use their owned cards', () => {
+// The recorded session pins the POSIX `bash` guidance in its system prompt,
+// which the base layer replaces with `pwsh` on win32; the pinned golden
+// cannot match there until a win32-recorded fixture set exists.
+describe.skipIf(process.platform === 'win32')('web e2e: Cordis tools use their owned cards', () => {
   let scaffold: WebScaffold
   let browser: Browser
   let page: Page

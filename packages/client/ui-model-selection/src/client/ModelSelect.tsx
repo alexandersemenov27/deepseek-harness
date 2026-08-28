@@ -39,7 +39,7 @@ interface EffortChoice {
  * Render the composer model seat.
  * @param props - owner share (locked) + injected face (shared directory
  * store/verbs) + the standard locale seat.
- * @returns the trigger and, while open, the two-level menu.
+ * @returns the trigger and, while open, the searchable two-level picker.
  */
 export function ModelSelect(
   { locked, available, directory, load, select, t }:
@@ -51,6 +51,8 @@ export function ModelSelect(
   )
   const [open, setOpen] = useState(false)
   const [pane, setPane] = useState<Pane>('root')
+  // Typed into the model pane's search field; empty means show every model.
+  const [query, setQuery] = useState('')
   // The in-menu error strip serves catalog loads (its Retry re-runs the
   // load); a rejected SELECTION announces through the transient toast
   // instead, so the strip renders only while the latest failure-capable
@@ -60,6 +62,8 @@ export function ModelSelect(
   const toastSeq = useRef(0)
   const rootRef = useRef<HTMLDivElement | null>(null)
   const triggerRef = useRef<HTMLButtonElement | null>(null)
+  const dialogRef = useRef<HTMLDivElement | null>(null)
+  const searchRef = useRef<HTMLInputElement | null>(null)
   const itemRefs = useRef<(HTMLButtonElement | null)[]>([])
   const id = useId()
 
@@ -75,6 +79,23 @@ export function ModelSelect(
           : { reasoningEffort: model.reasoning.defaultEffort },
       } satisfies ModelSelection,
     }))), [state.groups])
+  const normalizedQuery = query.trim().toLowerCase()
+  // The model pane's rows filter by what the user typed — name, id, or group.
+  // The trigger label and the current-selection index keep reading the FULL
+  // `choices` (a filtered pane must not re-derive the seat's selection), while
+  // an empty filter shows every model as today.
+  const filteredGroups = useMemo<readonly typeof state.groups[number][]>(() => {
+    if (normalizedQuery === '') return state.groups
+    return state.groups
+      .map(group => ({
+        ...group,
+        models: group.models.filter(model =>
+          model.name.toLowerCase().includes(normalizedQuery)
+          || model.id.toLowerCase().includes(normalizedQuery)
+          || group.name.toLowerCase().includes(normalizedQuery)),
+      }))
+      .filter(group => group.models.length > 0)
+  }, [state.groups, normalizedQuery])
   const selectedIndex = state.current === null
     ? -1
     : choices.findIndex(c => c.selection.provider === state.current?.provider && c.selection.model === state.current.model)
@@ -114,10 +135,17 @@ export function ModelSelect(
     return () => { document.removeEventListener('mousedown', closeOutside) }
   }, [open])
 
+  useEffect(() => {
+    if (!open) return
+    if (pane === 'model') searchRef.current?.focus()
+    else (itemRefs.current.find(item => item !== null) ?? dialogRef.current)?.focus()
+  }, [open, pane])
+
   if (!available) return null
 
   const show = (): void => {
     setPane('root')
+    setQuery('')
     setOpen(true)
     reload()
   }
@@ -125,6 +153,7 @@ export function ModelSelect(
   const close = (restoreFocus = false): void => {
     setOpen(false)
     setPane('root')
+    setQuery('')
     if (restoreFocus) queueMicrotask(() => { triggerRef.current?.focus() })
   }
 
@@ -219,7 +248,7 @@ export function ModelSelect(
         type="button"
         className={css.trigger}
         aria-label={triggerAria}
-        aria-haspopup="menu"
+        aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={open ? `${id}-menu` : undefined}
         title={triggerLabel}
@@ -239,14 +268,16 @@ export function ModelSelect(
 
       {open && (
         <div
+          ref={dialogRef}
           id={`${id}-menu`}
           className={css.menu}
-          role="menu"
+          role="dialog"
+          tabIndex={-1}
           aria-label={t('menu.aria')}
           aria-busy={state.status === 'loading' || busy}
         >
           {pane === 'root' && (
-            <>
+            <div className={css.menuItems} role="menu" aria-label={t('menu.aria')}>
               <button ref={itemRef()} type="button" role="menuitem" className={css.cell} onClick={() => { setPane('model') }}>
                 <span className={css.cellLabel}>{t('menu.model')}</span>
                 <span className={css.cellValue}>{modelLabel}</span>
@@ -259,7 +290,7 @@ export function ModelSelect(
                   <IconChevronRightOutline14 className={css.cellChevron} />
                 </button>
               )}
-            </>
+            </div>
           )}
 
           {pane === 'model' && (
@@ -279,41 +310,68 @@ export function ModelSelect(
                   <button type="button" className={css.retry} onClick={reload}>{t('retry')}</button>
                 </div>
               ))}
-              <div className={clsx(css.groups, 'scrollable')}>
-                {state.groups.map((group) => {
-                  const headingId = `${id}-${group.id}`
-                  return (
-                    <section role="group" aria-labelledby={headingId} className={css.group} key={group.id}>
-                      <div className={css.groupTitle} id={headingId}>{group.name}</div>
-                      {group.models.map((model) => {
-                        const selected = state.current?.provider === group.id && state.current.model === model.id
-                        return (
-                          <button
-                            ref={itemRef()}
-                            type="button"
-                            role="menuitemradio"
-                            aria-checked={selected}
-                            className={clsx(css.option, selected && css.selected)}
-                            key={model.id}
-                            title={model.name}
-                            disabled={busy}
-                            onClick={() => { choose({ provider: group.id, model: model.id }) }}
-                          >
-                            <span className={css.optionCopy}>
-                              <span className={css.modelName}>{model.name}</span>
-                            </span>
-                            <span className={css.check}>
-                              {selected ? <IconCheckOutline16 /> : null}
-                            </span>
-                          </button>
-                        )
-                      })}
-                    </section>
-                  )
-                })}
+              <div className={css.search}>
+                <input
+                  ref={searchRef}
+                  className={css.searchInput}
+                  type="search"
+                  role="searchbox"
+                  value={query}
+                  placeholder={t('search.placeholder')}
+                  aria-label={t('search.placeholder')}
+                  autoComplete="off"
+                  spellCheck={false}
+                  onChange={(event) => { setQuery(event.target.value) }}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Escape' && query.length > 0) {
+                      event.preventDefault()
+                      event.stopPropagation()
+                      setQuery('')
+                      return
+                    }
+                    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                      event.stopPropagation()
+                    }
+                  }}
+                />
               </div>
-              {state.status === 'ready' && choices.length === 0 && (
-                <div className={css.empty}>{t('empty.models')}</div>
+              {filteredGroups.length > 0 && (
+                <div className={clsx(css.groups, 'scrollable')} role="menu" aria-label={t('menu.aria')}>
+                  {filteredGroups.map((group) => {
+                    const headingId = `${id}-${group.id}`
+                    return (
+                      <section role="group" aria-labelledby={headingId} className={css.group} key={group.id}>
+                        <div className={css.groupTitle} id={headingId}>{group.name}</div>
+                        {group.models.map((model) => {
+                          const selected = state.current?.provider === group.id && state.current.model === model.id
+                          return (
+                            <button
+                              ref={itemRef()}
+                              type="button"
+                              role="menuitemradio"
+                              aria-checked={selected}
+                              className={clsx(css.option, selected && css.selected)}
+                              key={model.id}
+                              title={model.name}
+                              disabled={busy}
+                              onClick={() => { choose({ provider: group.id, model: model.id }) }}
+                            >
+                              <span className={css.optionCopy}>
+                                <span className={css.modelName}>{model.name}</span>
+                              </span>
+                              <span className={css.check}>
+                                {selected ? <IconCheckOutline16 /> : null}
+                              </span>
+                            </button>
+                          )
+                        })}
+                      </section>
+                    )
+                  })}
+                </div>
+              )}
+              {state.status === 'ready' && (normalizedQuery === '' && choices.length === 0 || normalizedQuery !== '' && filteredGroups.length === 0) && (
+                <div className={css.empty}>{normalizedQuery === '' ? t('empty.models') : t('search.noResults')}</div>
               )}
             </>
           )}
@@ -328,25 +386,29 @@ export function ModelSelect(
               )}
               {effortChoices.length === 0
                 ? <div className={css.empty}>{t('empty.efforts')}</div>
-                : effortChoices.map(level => (
-                  <button
-                    ref={itemRef()}
-                    type="button"
-                    role="menuitemradio"
-                    aria-checked={effectiveEffort === level.effort}
-                    className={clsx(css.option, effectiveEffort === level.effort && css.selected)}
-                    key={level.key}
-                    disabled={busy}
-                    onClick={() => { chooseEffort(level.effort) }}
-                  >
-                    <span className={css.optionCopy}>
-                      <span className={css.modelName}>{level.label}</span>
-                    </span>
-                    <span className={css.check}>
-                      {effectiveEffort === level.effort ? <IconCheckOutline16 /> : null}
-                    </span>
-                  </button>
-                ))}
+                : (
+                  <div className={css.menuItems} role="menu" aria-label={t('menu.aria')}>
+                    {effortChoices.map(level => (
+                      <button
+                        ref={itemRef()}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={effectiveEffort === level.effort}
+                        className={clsx(css.option, effectiveEffort === level.effort && css.selected)}
+                        key={level.key}
+                        disabled={busy}
+                        onClick={() => { chooseEffort(level.effort) }}
+                      >
+                        <span className={css.optionCopy}>
+                          <span className={css.modelName}>{level.label}</span>
+                        </span>
+                        <span className={css.check}>
+                          {effectiveEffort === level.effort ? <IconCheckOutline16 /> : null}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
             </>
           )}
         </div>

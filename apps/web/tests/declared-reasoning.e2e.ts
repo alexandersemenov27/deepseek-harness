@@ -1,7 +1,7 @@
-// Web e2e scenario: a hand-declared model's `reasoningEfforts` reaches the
-// composer's effort pane — the levels a settings profile declares are exactly
-// what the picker offers, and picking one records it with the Agent default.
-// Zero model calls: declaring, describing, and switching are settings/llm
+// Web e2e scenario: declared models reach the composer's searchable picker,
+// and one model's `reasoningEfforts` reaches its effort pane. Local filtering,
+// keyboard focus, the offered levels, and the persisted selection all travel
+// through the shipped Web composition. Zero model calls: this is settings/llm
 // traffic only, so there is no fixture and a stray stream would fail loud.
 import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
@@ -40,11 +40,14 @@ describe.skipIf(MODE === 'record')('web e2e: declared reasoning efforts reach th
           displayName: 'Acme Gateway',
           api: 'openai-completions',
           baseURL: 'https://gateway.acme.example/v1',
-          models: [{
-            id: 'acme-think',
-            name: 'Acme Think',
-            reasoningEfforts: { off: null, high: 'high', max: 'ultra' },
-          }],
+          models: [
+            {
+              id: 'acme-think',
+              name: 'Acme Think',
+              reasoningEfforts: { off: null, high: 'high', max: 'ultra' },
+            },
+            { id: 'acme-plain', name: 'Acme Plain' },
+          ],
         },
       },
     })
@@ -61,10 +64,32 @@ describe.skipIf(MODE === 'record')('web e2e: declared reasoning efforts reach th
     await scaffold?.close()
   })
 
-  it('offers exactly the declared levels and records the picked one', async () => {
+  it('filters locally, preserves keyboard focus, and records a declared effort', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-declared-reasoning'))
     const trigger = page.getByRole('button', { name: /^选择模型/ })
     await trigger.waitFor({ timeout: 15_000 })
+    await trigger.click()
+
+    const modelRow = page.getByRole('menuitem', { name: /模型/ })
+    await modelRow.click()
+    const search = page.getByRole('searchbox', { name: '搜索模型' })
+    await expect.poll(() => search.evaluate(element => element === element.ownerDocument.activeElement))
+      .toBe(true)
+    await search.fill('plain')
+    await expect.poll(() => page.getByRole('menuitemradio').allTextContents())
+      .toEqual(['Acme Plain'])
+
+    await search.press('Escape')
+    await expect.poll(() => search.inputValue()).toBe('')
+    await expect.poll(() => page.getByRole('menuitemradio').allTextContents())
+      .toEqual(['DeepSeek-V4-Flash', 'Acme Think', 'Acme Plain'])
+    await search.press('Escape')
+    await expect.poll(() => modelRow.evaluate(element => element === element.ownerDocument.activeElement))
+      .toBe(true)
+    await modelRow.press('Escape')
+    await expect.poll(() => trigger.evaluate(element => element === element.ownerDocument.activeElement))
+      .toBe(true)
+
     await trigger.click()
     await page.getByRole('menuitem', { name: /推理等级/ }).click()
 
@@ -79,13 +104,13 @@ describe.skipIf(MODE === 'record')('web e2e: declared reasoning efforts reach th
 
     // Picking a level is the same gesture that saves the default selection, so
     // the effort lands in the Agent default Settings section beside provider/model.
-    await page.getByRole('menuitemradio', { name: 'High' }).click()
+    await page.getByRole('menuitemradio', { name: 'Max' }).click()
     await expect.poll(
       async () => readFile(join(scaffold.harnessHome, 'settings.yaml'), 'utf8'),
       { timeout: 10_000 },
-    ).toContain('reasoningEffort: high')
+    ).toContain('reasoningEffort: max')
     await expect.poll(() => trigger.getAttribute('aria-label'), { timeout: 10_000 })
-      .toBe('选择模型，当前 Acme Think，推理等级 High')
+      .toBe('选择模型，当前 Acme Think，推理等级 Max')
     expect(tripwire.pageErrors).toEqual([])
   }, 60_000)
 

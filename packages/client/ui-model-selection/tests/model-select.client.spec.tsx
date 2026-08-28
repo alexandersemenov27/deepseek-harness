@@ -118,6 +118,34 @@ describe('ModelSelect reasoning effort', () => {
       .toEqual(['Default', 'Standard'])
   })
 
+  it('keeps focus in the dialog when a drilled pane has no controls', () => {
+    const directory = createSnapshotStore(state({
+      groups: [{
+        id: 'provider',
+        name: 'Provider',
+        models: [{
+          id: 'model',
+          name: 'Model',
+          reasoning: { efforts: [], defaultEffort: 'high' },
+        }],
+      }],
+      current: { provider: 'provider', model: 'model' },
+    }))
+    render(<ModelSelect
+      locked={false}
+      available
+      directory={directory}
+      load={vi.fn()}
+      select={vi.fn().mockResolvedValue(true)}
+      t={t}
+    />)
+
+    fireEvent.click(screen.getByRole('button', { name: '选择模型，当前 Model，推理等级 high' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: /推理等级/ }))
+    expect(document.activeElement).toBe(screen.getByRole('dialog'))
+    expect(screen.queryByRole('menu')).toBeNull()
+  })
+
   it('shows the durable model id when the catalog has no matching display name', () => {
     const directory = createSnapshotStore(state({
       current: { provider: 'deepseek-official', model: 'removed-model' },
@@ -213,5 +241,184 @@ describe('ModelSelect reasoning effort', () => {
 
     expect(screen.queryByRole('button')).toBeNull()
     expect(load).not.toHaveBeenCalled()
+  })
+})
+
+describe('ModelSelect model search', () => {
+  function renderPicker(
+    groups: ModelDirectoryState['groups'],
+    current: ModelSelection,
+    select = vi.fn().mockResolvedValue(true),
+  ) {
+    const directory = createSnapshotStore<ModelDirectoryState>(state({ groups, current }))
+    render(<ModelSelect
+      locked={false}
+      available
+      directory={directory}
+      load={vi.fn()}
+      select={select}
+      t={t}
+    />)
+    fireEvent.click(screen.getByRole('button', { name: /选择模型/ }))
+    fireEvent.click(screen.getByRole('menuitem', { name: /模型/ }))
+    return directory
+  }
+
+  it('filters models across groups by name or id and reports no matches', () => {
+    renderPicker(
+      [{
+        id: 'openrouter',
+        name: 'OpenRouter',
+        models: [
+          { id: 'z-ai/glm-5.3', name: 'GLM-5.3' },
+          { id: 'moonshotai/kimi-k2.5', name: 'Kimi K2.5' },
+        ],
+      }],
+      { provider: 'openrouter', model: 'z-ai/glm-5.3' },
+    )
+
+    expect(screen.getByRole('menuitemradio', { name: 'GLM-5.3' })).toBeTruthy()
+    expect(screen.getByRole('menuitemradio', { name: 'Kimi K2.5' })).toBeTruthy()
+
+    const search = screen.getByRole('searchbox')
+    fireEvent.change(search, { target: { value: 'glm' } })
+    expect(screen.getByRole('menuitemradio', { name: 'GLM-5.3' })).toBeTruthy()
+    expect(screen.queryByRole('menuitemradio', { name: 'Kimi K2.5' })).toBeNull()
+
+    fireEvent.change(search, { target: { value: 'kimi' } })
+    expect(screen.getByRole('menuitemradio', { name: 'Kimi K2.5' })).toBeTruthy()
+    expect(screen.queryByRole('menuitemradio', { name: 'GLM-5.3' })).toBeNull()
+
+    fireEvent.change(search, { target: { value: 'does-not-exist' } })
+    expect(screen.getByText('没有匹配的模型。')).toBeTruthy()
+    expect(screen.queryByRole('menuitemradio')).toBeNull()
+    expect(screen.queryByRole('menu')).toBeNull()
+  })
+
+  it('matches by raw model id even when the display name does not contain the query', () => {
+    renderPicker(
+      [{
+        id: 'openrouter',
+        name: 'OpenRouter',
+        models: [{ id: 'z-ai/glm-5.3', name: 'GLM-5.3' }],
+      }],
+      { provider: 'openrouter', model: 'z-ai/glm-5.3' },
+    )
+    const search = screen.getByRole('searchbox')
+    fireEvent.change(search, { target: { value: 'glm-5' } })
+    expect(screen.getByRole('menuitemradio', { name: 'GLM-5.3' })).toBeTruthy()
+  })
+
+  it('gives the searchbox first ownership before Escape backs out, closes, and restores focus', async () => {
+    renderPicker(
+      [{
+        id: 'openrouter',
+        name: 'OpenRouter',
+        models: [
+          { id: 'z-ai/glm-5.3', name: 'GLM-5.3' },
+          { id: 'moonshotai/kimi-k2.5', name: 'Kimi K2.5' },
+        ],
+      }],
+      { provider: 'openrouter', model: 'z-ai/glm-5.3' },
+    )
+
+    const search = screen.getByRole('searchbox') as HTMLInputElement
+    const trigger = screen.getByRole('button', { name: '选择模型，当前 GLM-5.3' })
+    expect(screen.getByRole('dialog').contains(search)).toBe(true)
+    expect(search.closest('[role="menu"]')).toBeNull()
+    expect(trigger.getAttribute('aria-haspopup')).toBe('dialog')
+    expect(document.activeElement).toBe(search)
+    fireEvent.change(search, { target: { value: 'glm' } })
+    fireEvent.keyDown(search, { key: 'Escape' })
+    expect(search.value).toBe('')
+    expect(document.activeElement).toBe(search)
+    expect(screen.getAllByRole('menuitemradio')).toHaveLength(2)
+
+    fireEvent.keyDown(search, { key: 'ArrowDown' })
+    expect(document.activeElement).toBe(search)
+    fireEvent.keyDown(search, { key: 'ArrowUp' })
+    expect(document.activeElement).toBe(search)
+
+    fireEvent.keyDown(search, { key: 'Escape' })
+    expect(screen.queryByRole('searchbox')).toBeNull()
+    const modelRow = screen.getByRole('menuitem', { name: /模型/ })
+    expect(document.activeElement).toBe(modelRow)
+
+    fireEvent.keyDown(modelRow, { key: 'Escape' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    await waitFor(() => { expect(document.activeElement).toBe(trigger) })
+  })
+
+  it('resets the query after the menu closes and reopens', () => {
+    renderPicker(
+      [{
+        id: 'openrouter',
+        name: 'OpenRouter',
+        models: [
+          { id: 'z-ai/glm-5.3', name: 'GLM-5.3' },
+          { id: 'moonshotai/kimi-k2.5', name: 'Kimi K2.5' },
+        ],
+      }],
+      { provider: 'openrouter', model: 'z-ai/glm-5.3' },
+    )
+
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'kimi' } })
+    expect(screen.queryByRole('menuitemradio', { name: 'GLM-5.3' })).toBeNull()
+    const trigger = screen.getByRole('button', { name: /选择模型/ })
+    fireEvent.click(trigger)
+    fireEvent.click(trigger)
+    fireEvent.click(screen.getByRole('menuitem', { name: /模型/ }))
+
+    expect((screen.getByRole('searchbox') as HTMLInputElement).value).toBe('')
+    expect(screen.getAllByRole('menuitemradio')).toHaveLength(2)
+  })
+
+  it('matches a provider group without changing the trigger identity from the full directory', () => {
+    renderPicker(
+      [
+        {
+          id: 'openrouter',
+          name: 'OpenRouter',
+          models: [{ id: 'z-ai/glm-5.3', name: 'GLM-5.3' }],
+        },
+        {
+          id: 'deepseek-official',
+          name: 'Partner Gateway',
+          models: [{ id: 'deepseek-v4-flash', name: 'DeepSeek-V4-Flash' }],
+        },
+      ],
+      { provider: 'openrouter', model: 'z-ai/glm-5.3' },
+    )
+
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'partner' } })
+    expect(screen.getByRole('menuitemradio', { name: 'DeepSeek-V4-Flash' })).toBeTruthy()
+    expect(screen.queryByRole('menuitemradio', { name: 'GLM-5.3' })).toBeNull()
+    expect(screen.getByRole('button', { name: '选择模型，当前 GLM-5.3' }).textContent).toContain('GLM-5.3')
+  })
+
+  it('recovers from no results and submits a model after clearing the query', async () => {
+    const select = vi.fn().mockResolvedValue(true)
+    renderPicker(
+      [{
+        id: 'openrouter',
+        name: 'OpenRouter',
+        models: [
+          { id: 'z-ai/glm-5.3', name: 'GLM-5.3' },
+          { id: 'moonshotai/kimi-k2.5', name: 'Kimi K2.5' },
+        ],
+      }],
+      { provider: 'openrouter', model: 'z-ai/glm-5.3' },
+      select,
+    )
+
+    const search = screen.getByRole('searchbox')
+    fireEvent.change(search, { target: { value: 'does-not-exist' } })
+    expect(screen.getByText('没有匹配的模型。')).toBeTruthy()
+    fireEvent.keyDown(search, { key: 'Escape' })
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Kimi K2.5' }))
+
+    await waitFor(() => {
+      expect(select).toHaveBeenCalledWith({ provider: 'openrouter', model: 'moonshotai/kimi-k2.5' })
+    })
   })
 })

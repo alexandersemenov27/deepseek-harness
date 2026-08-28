@@ -36,7 +36,9 @@ const FILE_REFERENCE_PROMPT = fileURLToPath(new URL(
  */
 const EXPECTED_TOOLS = [
   'ask_user_question',
-  'bash',
+  // The base layer disables `tool-bash` on win32 and mounts `tool-pwsh` there,
+  // so the shipped shell tool name follows the platform.
+  ...(process.platform === 'win32' ? [] : ['bash']),
   'create_goal',
   'edit',
   'exit_plan_mode',
@@ -46,6 +48,8 @@ const EXPECTED_TOOLS = [
   'job_list',
   'job_output',
   'list_agents',
+  // Sorted position of the win32 shell tool inside the served roster.
+  ...(process.platform === 'win32' ? ['pwsh'] : []),
   'ralph',
   'read',
   'read_image',
@@ -202,15 +206,19 @@ it('lets a preset producer reach the background-job registry', async () => {
   })
   try {
     const signal = new AbortController().signal
-    // `tool-bash` is a preset row and `tasks` is a host registry; the producer
-    // resolves it with `ctx.get`, so a registry hidden behind a preset realm
-    // fails here — with every task control still listed in the catalog above.
+    // The shipped shell tool is a preset row and `tasks` is a host registry;
+    // the producer resolves it with `ctx.get`, so a registry hidden behind a
+    // preset realm fails here — with every task control still listed in the
+    // catalog above.
+    const shellTool = process.platform === 'win32' ? 'pwsh' : 'bash'
+    const command = process.platform === 'win32' ? 'echo SHIPPED_BACKGROUND_OK' : 'printf SHIPPED_BACKGROUND_OK'
+    const jobId = `${shellTool}-1`
     const started = await ctx.tools.execute({
       signal,
-      callId: ToolCallId('shipped-bash-background'),
-      name: 'bash',
+      callId: ToolCallId('shipped-shell-background'),
+      name: shellTool,
       arguments: {
-        command: 'printf SHIPPED_BACKGROUND_OK',
+        command,
         description: 'shipped background probe',
         run_in_background: true,
       },
@@ -218,7 +226,7 @@ it('lets a preset producer reach the background-job registry', async () => {
     })
     expect({ isError: started.isError, content: started.content }).toEqual({
       isError: false,
-      content: [{ type: 'text', text: 'started background job bash-1' }],
+      content: [{ type: 'text', text: `started background job ${jobId}` }],
     })
 
     // The controller reads what the producer started: same registry, one
@@ -232,7 +240,7 @@ it('lets a preset producer reach the background-job registry', async () => {
     })
     expect(listed.isError).toBe(false)
     expect(listed.content).toEqual([
-      { type: 'text', text: expect.stringContaining('bash-1 [bash]') as unknown as string },
+      { type: 'text', text: expect.stringContaining(`${jobId} [${shellTool}]`) as unknown as string },
     ])
 
     // The full round trip: the output a host-plane producer wrote is collected
@@ -241,7 +249,7 @@ it('lets a preset producer reach the background-job registry', async () => {
       signal,
       callId: ToolCallId('shipped-task-output'),
       name: 'job_output',
-      arguments: { job_id: 'bash-1', wait: true },
+      arguments: { job_id: jobId, wait: true },
       agent: handle.agent,
     })
     expect(collected.isError).toBe(false)

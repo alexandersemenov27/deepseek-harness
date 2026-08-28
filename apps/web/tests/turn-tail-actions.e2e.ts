@@ -1,3 +1,9 @@
+
+// The recorded fixtures drive the POSIX `bash` surface, which the base layer
+// disables on win32 (mounting `pwsh` instead); replaying them there fails on
+// tool resolution, so the scenarios stay POSIX-only until a win32-recorded
+// fixture set exists.
+const suite = process.platform === 'win32' ? describe.skip : describe
 // Web e2e scenario: assistant IconActions belong to the settled answer, so
 // they arrive with `turn/end` and not before. The recorded turn narrates in
 // plain text before its tool call, which is the event order that would show the
@@ -38,7 +44,7 @@ const MODE = webSnapshotMode()
 const NARRATION = 'Reading the workspace now.'
 const PROMPT = `Begin your reply with the plain sentence "${NARRATION}" as text, and in that same message call the bash tool with the command "echo alpha". After the tool result, reply with the single word DONE and stop.`
 
-describe('web e2e: assistant IconActions wait for the turn to end', () => {
+suite('web e2e: assistant IconActions wait for the turn to end', () => {
   let scaffold: WebScaffold | undefined
   let browser: Browser | undefined
   let page: Page

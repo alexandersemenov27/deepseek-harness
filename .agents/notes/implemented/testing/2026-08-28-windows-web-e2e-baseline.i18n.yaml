@@ -1,0 +1,6 @@
+# Bilingual-pair consistency record (docs/i18n/README.md): the git blob hash of each
+# side as of the last confirmed-consistent state. Both languages carry equal authority;
+# after editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/testing/2026-08-28-windows-web-e2e-baseline.md
+2026-08-28-windows-web-e2e-baseline.md: dc0e1184e0dba8f8b5bf1cd173a8d5b8f31d5c18
+2026-08-28-windows-web-e2e-baseline.zh.md: 033606abe4d40d0ad9eefb5a7f9af872b567dabd

@@ -1,3 +1,9 @@
+
+// The recorded fixtures drive the POSIX `bash` surface, which the base layer
+// disables on win32 (mounting `pwsh` instead); replaying them there fails on
+// tool resolution, so the scenarios stay POSIX-only until a win32-recorded
+// fixture set exists.
+const suite = process.platform === 'win32' ? describe.skip : describe
 // Browser geometry for a pending approval whose model-supplied command would
 // push the actions outside the viewport without a capped text region.
 import { readFile } from 'node:fs/promises'
@@ -30,7 +36,7 @@ const PROMPT = `Write a file named notes.txt in the workspace containing exactly
 /** Draft used to measure the composer's own text cap: enough lines to pass it. */
 const CAP_PROBE = Array.from({ length: 40 }, (_, index) => `line ${index}`).join('\n')
 
-describe('web e2e: approval takeover keeps its actions reachable', () => {
+suite('web e2e: approval takeover keeps its actions reachable', () => {
   let scaffold: WebScaffold
   let browser: Browser
   let page: Page

@@ -1,3 +1,9 @@
+
+// The recorded fixtures drive the POSIX `bash` surface, which the base layer
+// disables on win32 (mounting `pwsh` instead); replaying them there fails on
+// tool resolution, so the scenarios stay POSIX-only until a win32-recorded
+// fixture set exists.
+const suite = process.platform === 'win32' ? describe.skip : describe
 // Browser geometry contracts for a long Chat transcript. These scenarios are
 // deliberately virtualizer-neutral: they assert semantic-row position,
 // bottom ownership, interaction state, and the real outer scroll host rather
@@ -467,7 +473,7 @@ function assertClean(world: ScrollWorld): void {
 
 let browser: Browser
 
-describe('web e2e: long Chat scroll contract', () => {
+suite('web e2e: long Chat scroll contract', () => {
   beforeAll(async () => {
     browser = await chromium.launch()
   })

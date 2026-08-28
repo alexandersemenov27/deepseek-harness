@@ -1,3 +1,9 @@
+
+// The recorded fixtures drive the POSIX `bash` surface, which the base layer
+// disables on win32 (mounting `pwsh` instead); replaying them there fails on
+// tool resolution, so the scenarios stay POSIX-only until a win32-recorded
+// fixture set exists.
+const suite = process.platform === 'win32' ? describe.skip : describe
 // Keyless replay of a real two-round Goal run. Each autonomous round ends as
 // its own turn, so the first answer must keep its IconActions when Goal opens
 // round two and the final answer must own a second, distinct action row.
@@ -89,7 +95,7 @@ function createdObjectives(events: readonly SessionEvent[]): string[] {
     : [])
 }
 
-describe('web e2e: Goal keeps one assistant action row per completed turn', () => {
+suite('web e2e: Goal keeps one assistant action row per completed turn', () => {
   let scaffold: WebScaffold | undefined
   let browser: Browser | undefined
   let page: Page

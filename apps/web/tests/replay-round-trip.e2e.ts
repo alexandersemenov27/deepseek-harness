@@ -1,3 +1,9 @@
+
+// The recorded fixtures drive the POSIX `bash` surface, which the base layer
+// disables on win32 (mounting `pwsh` instead); replaying them there fails on
+// tool resolution, so the scenarios stay POSIX-only until a win32-recorded
+// fixture set exists.
+const suite = process.platform === 'win32' ? describe.skip : describe
 // Web e2e scenario: fresh round trip. A real chromium types a prompt into the
 // real composer; the wire, Remote gateway, agent loop, and the REAL bash tool (echo
 // in the temp workspace) all run; the model adapter is dsh-llm-replay (keyless)
@@ -40,7 +46,7 @@ const MODE = webSnapshotMode()
 // drift apart.
 const PROMPT = 'Use the bash tool to run exactly: echo WEB_E2E_OK. Then reply with the single word DONE and stop.'
 
-describe('web e2e: fresh round trip through the real assembly', () => {
+suite('web e2e: fresh round trip through the real assembly', () => {
   let scaffold: WebScaffold
   let browser: Browser
   let page: Page

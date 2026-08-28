@@ -1,3 +1,9 @@
+
+// The recorded fixtures drive the POSIX `bash` surface, which the base layer
+// disables on win32 (mounting `pwsh` instead); replaying them there fails on
+// tool resolution, so the scenarios stay POSIX-only until a win32-recorded
+// fixture set exists.
+const suite = process.platform === 'win32' ? describe.skip : describe
 // Web e2e contract for a conversation grown through the real composer rather
 // than pre-seeded history. Twelve deterministic replay turns exercise repeated
 // send/settle/render cycles, including two real bash executions and one long,
@@ -170,7 +176,7 @@ function assistantKey(event: SessionEvent<'assistant/message'>): string {
   return conversationContextKey('assistant-step', `${event.data.turn}:${event.data.step}`)
 }
 
-describe('web e2e: continuous conversation grown through the composer', () => {
+suite('web e2e: continuous conversation grown through the composer', () => {
   let browser: Browser
   let page: Page
   let replayDir: string

@@ -42,7 +42,11 @@ async function liveAgent(scaffold: WebScaffold, sessionId: SessionId): Promise<A
   }
 }
 
-describe.skipIf(MODE === 'record')('web e2e: background job list', () => {
+// The recorded fixtures drive the POSIX `bash` surface, which the base layer
+// disables on win32 (mounting `pwsh` instead); replaying them there fails on
+// tool resolution, so the scenarios stay POSIX-only until a win32-recorded
+// fixture set exists.
+describe.skipIf(MODE === 'record' || process.platform === 'win32')('web e2e: background job list', () => {
   let scaffold: WebScaffold
   let browser: Browser
   let page: Page

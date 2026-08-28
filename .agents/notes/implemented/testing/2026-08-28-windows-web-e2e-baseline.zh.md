@@ -10,7 +10,9 @@ Status: implemented
 
 ## 决策
 
-`realizeSeedFixture` 在唯一的替换点对写入 JSON 字符串上下文的 cwd 做转义（反斜杠与引号）；占位符只出现在 JSON 字符串内，因此 realized 后的 fixture 在所有平台都能解析。`normalizeWebSessionVolatiles` 将每一处 `clientTimeZone` 字符串在比较双方替换为 `{{clientTimeZone}}` 占位符，使录制时区与会话 id 一样成为易变字段——已提交的 fixture 保持逐字节不变。persisted-replay 比较通过 `cwdAliases` 同时提供工作区路径的双倍分隔符拼写，因为持久化的 runtime-context 快照在所有平台上都以 JSON 转义形式存储文本，Windows 盘符路径在消息文本中因此呈现为双倍反斜杠。`shipped-composition.e2e.ts` 依据 `process.platform` 推导 shell 工具名、后台命令与 job id（POSIX 用 `bash`/`printf`，win32 用 `pwsh`/`echo`），并让 `pwsh` 保持在期望花名册的排序位置上。
+`realizeSeedFixture` 在唯一的替换点对写入 JSON 字符串上下文的 cwd 做转义（反斜杠与引号）；占位符只出现在 JSON 字符串内，因此 realized 后的 fixture 在所有平台都能解析。`normalizeWebSessionVolatiles` 将每一处 `clientTimeZone` 字符串在比较双方替换为 `{{clientTimeZone}}` 占位符，使录制时区与会话 id 一样成为易变字段——已提交的 fixture 保持逐字节不变。persisted-replay 比较通过 `cwdAliases` 同时提供工作区路径的双倍分隔符拼写，因为持久化的 runtime-context 快照在所有平台上都以 JSON 转义形式存储文本，Windows 盘符路径在消息文本中因此呈现为双倍反斜杠。`normalizeAria` 对渲染已存储指令文本的区域先应用同样的双倍分隔符拼写，再进行 basename token 替换。`shipped-composition.e2e.ts` 依据 `process.platform` 推导 shell 工具名、后台命令与 job id（POSIX 用 `bash`/`printf`，win32 用 `pwsh`/`echo`），并让 `pwsh` 保持在期望花名册的排序位置上；`plugin-config.e2e.ts` 以同样方式读取终端超时默认值。
+
+十一个场景的录制 fixture 或钉住的 golden 绑定了 POSIX `bash` 表面，通过 `describe.skipIf(process.platform === 'win32')` 附原因注释保持 POSIX-only：base 层在 win32 上以 `pwsh` 替换该表面，录制下的提示词、钉住的 system prompt 与 bash 工具行在 win32 上无法回放，直到出现 win32 录制的 fixture 集。上述平台感知期望在所有主机上都保持生效，因为已发布组合是值得行使的真实 Windows 表面。
 
 ## 替代方案
 

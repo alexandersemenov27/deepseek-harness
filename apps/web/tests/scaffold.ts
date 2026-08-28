@@ -1128,8 +1128,13 @@ function normalizeAria(snapshot: string, workspaceCwd: string, age: boolean): st
   // The session heading renders the workspace's basename, not the full
   // path, so both spellings must collapse to the token.
   const base = workspaceCwd.split(/[\\/]/).pop()!
-  return (age ? snapshot.replace(ARIA_AGE, '{{age}}') : snapshot)
-    .split(workspaceCwd).join('{{cwd}}')
+  // Regions that render stored instruction text show it JSON-escaped on every
+  // platform, so a Windows drive path appears with doubled separators there.
+  let out = (age ? snapshot.replace(ARIA_AGE, '{{age}}') : snapshot)
+  for (const spelling of [workspaceCwd, workspaceCwd.replaceAll('\\', '\\\\')]) {
+    out = out.split(spelling).join('{{cwd}}')
+  }
+  return out
     .split(base).join('{{workspace}}')
     .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, '{{uuid}}')
     // The optional space in `\d+m ?\d+s` covers both minute spellings: the

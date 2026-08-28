@@ -51,6 +51,8 @@ export function ModelSelect(
   )
   const [open, setOpen] = useState(false)
   const [pane, setPane] = useState<Pane>('root')
+  // Typed into the model pane's search field; empty means show every model.
+  const [query, setQuery] = useState('')
   // The in-menu error strip serves catalog loads (its Retry re-runs the
   // load); a rejected SELECTION announces through the transient toast
   // instead, so the strip renders only while the latest failure-capable
@@ -75,6 +77,23 @@ export function ModelSelect(
           : { reasoningEffort: model.reasoning.defaultEffort },
       } satisfies ModelSelection,
     }))), [state.groups])
+  const normalizedQuery = query.trim().toLowerCase()
+  // The model pane's rows filter by what the user typed — name, id, or group.
+  // The trigger label and the current-selection index keep reading the FULL
+  // `choices` (a filtered pane must not re-derive the seat's selection), while
+  // an empty filter shows every model as today.
+  const filteredGroups = useMemo<readonly typeof state.groups[number][]>(() => {
+    if (normalizedQuery === '') return state.groups
+    return state.groups
+      .map(group => ({
+        ...group,
+        models: group.models.filter(model =>
+          model.name.toLowerCase().includes(normalizedQuery)
+          || model.id.toLowerCase().includes(normalizedQuery)
+          || group.name.toLowerCase().includes(normalizedQuery)),
+      }))
+      .filter(group => group.models.length > 0)
+  }, [state.groups, normalizedQuery])
   const selectedIndex = state.current === null
     ? -1
     : choices.findIndex(c => c.selection.provider === state.current?.provider && c.selection.model === state.current.model)
@@ -118,6 +137,7 @@ export function ModelSelect(
 
   const show = (): void => {
     setPane('root')
+    setQuery('')
     setOpen(true)
     reload()
   }
@@ -125,6 +145,7 @@ export function ModelSelect(
   const close = (restoreFocus = false): void => {
     setOpen(false)
     setPane('root')
+    setQuery('')
     if (restoreFocus) queueMicrotask(() => { triggerRef.current?.focus() })
   }
 
@@ -279,8 +300,27 @@ export function ModelSelect(
                   <button type="button" className={css.retry} onClick={reload}>{t('retry')}</button>
                 </div>
               ))}
+              <div className={css.search}>
+                <input
+                  className={css.searchInput}
+                  type="search"
+                  role="searchbox"
+                  value={query}
+                  placeholder={t('search.placeholder')}
+                  aria-label={t('search.placeholder')}
+                  autoComplete="off"
+                  spellCheck={false}
+                  onChange={(event) => { setQuery(event.target.value) }}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Escape' && query.length > 0) {
+                      event.preventDefault()
+                      setQuery('')
+                    }
+                  }}
+                />
+              </div>
               <div className={clsx(css.groups, 'scrollable')}>
-                {state.groups.map((group) => {
+                {filteredGroups.map((group) => {
                   const headingId = `${id}-${group.id}`
                   return (
                     <section role="group" aria-labelledby={headingId} className={css.group} key={group.id}>
@@ -312,8 +352,8 @@ export function ModelSelect(
                   )
                 })}
               </div>
-              {state.status === 'ready' && choices.length === 0 && (
-                <div className={css.empty}>{t('empty.models')}</div>
+              {state.status === 'ready' && (normalizedQuery === '' && choices.length === 0 || normalizedQuery !== '' && filteredGroups.length === 0) && (
+                <div className={css.empty}>{normalizedQuery === '' ? t('empty.models') : t('search.noResults')}</div>
               )}
             </>
           )}

@@ -816,7 +816,12 @@ function normalizeWebSessionVolatiles(log: string): string {
     }
     if (Array.isArray(value)) return value.map(normalizeValue)
     if (value !== null && typeof value === 'object') {
-      return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, normalizeValue(item)]))
+      return Object.fromEntries(Object.entries(value).map(([key, item]) => [
+        key,
+        // The fixture goldens record the recorder's IANA zone; replay hosts
+        // run elsewhere, so the field is volatile like the session ids.
+        key === 'clientTimeZone' && typeof item === 'string' ? '{{clientTimeZone}}' : normalizeValue(item),
+      ]))
     }
     return value
   }
@@ -869,7 +874,14 @@ async function assertReplaySession(
     id?: unknown
     cwd?: unknown
   }
-  const actualContext: NormalizeContext = { sessionIds: [String(session.id)], cwd: sessionCwd }
+  const actualContext: NormalizeContext = {
+    sessionIds: [String(session.id)],
+    cwd: sessionCwd,
+    // The persisted runtime-context snapshot stores its text JSON-escaped on
+    // every platform, so a Windows drive path appears with doubled
+    // separators inside the message text; offer that spelling too.
+    cwdAliases: [sessionCwd.replaceAll('\\', '\\\\')],
+  }
   const expectedContext: NormalizeContext = {
     sessionIds: typeof expectedHeader.id === 'string' ? [expectedHeader.id] : [],
     cwd: typeof expectedHeader.cwd === 'string' ? expectedHeader.cwd : '\0no-cwd\0',
@@ -966,13 +978,17 @@ export function fixtureIdentity(
  * @returns the realized fixture text.
  */
 export function realizeSeedFixture(scaffold: WebScaffold, fixtureText: string, id: string): string {
+  // `{{cwd}}` occurs only inside JSON string literals in the fixture JSONL, so
+  // the substituted path needs JSON string escaping for the header line (and
+  // every later line) to parse on Windows drive paths.
+  const cwdLiteral = scaffold.workspaceCwd.replace(/\\/g, '\\\\').replace(/"/g, '\\"')
   const realized = fixtureText
     .split('{{sessionId}}').join(id)
     .split('{{session:1}}').join(id)
     .replace(/\{\{session:([2-9]\d*)\}\}/g, (_token, ordinal: string) => `${id}-child-${ordinal}`)
     .replace(/\{\{(message|approval|workflow|command|rpc|retry|id):([1-9]\d*)\}\}/g, (_token, kind: string, ordinal: string) =>
       fixtureIdentity(kind as 'message' | 'approval' | 'workflow' | 'command' | 'rpc' | 'retry' | 'id', Number(ordinal)))
-    .split('{{cwd}}').join(scaffold.workspaceCwd)
+    .split('{{cwd}}').join(cwdLiteral)
   const fixtureCwd = (JSON.parse(realized.split('\n', 1)[0]!) as { cwd?: string }).cwd
   return fixtureCwd === undefined
     ? realized
@@ -1111,7 +1127,7 @@ const ARIA_AGE =
 function normalizeAria(snapshot: string, workspaceCwd: string, age: boolean): string {
   // The session heading renders the workspace's basename, not the full
   // path, so both spellings must collapse to the token.
-  const base = workspaceCwd.split('/').pop()!
+  const base = workspaceCwd.split(/[\\/]/).pop()!
   return (age ? snapshot.replace(ARIA_AGE, '{{age}}') : snapshot)
     .split(workspaceCwd).join('{{cwd}}')
     .split(base).join('{{workspace}}')
